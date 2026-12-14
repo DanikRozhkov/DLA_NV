@@ -12,7 +12,7 @@ from src.utils.init_utils import set_random_seed, setup_saving_and_logging
 warnings.filterwarnings("ignore", category=UserWarning)
 
 
-@hydra.main(version_base=None, config_path="src/configs", config_name="baseline")
+@hydra.main(version_base=None, config_path="src/configs", config_name="hifigan")
 def main(config):
     """
     Main script for training. Instantiates the model, optimizer, scheduler,
@@ -22,7 +22,10 @@ def main(config):
     Args:
         config (DictConfig): hydra experiment config.
     """
-    set_random_seed(config.trainer.seed)
+    set_random_seed(
+        config.trainer.seed,
+        cudnn_benchmark=config.trainer.get("cudnn_benchmark", False),
+    )
 
     project_config = OmegaConf.to_container(config)
     logger = setup_saving_and_logging(config)
@@ -42,13 +45,29 @@ def main(config):
     logger.info(model)
 
     # get function handles of loss and metrics
-    loss_function = instantiate(config.loss_function).to(device)
+    loss_function = {
+        "generator": instantiate(config.loss_function.generator).to(device),
+        "discriminator": instantiate(config.loss_function.discriminator).to(device),
+    }
     metrics = instantiate(config.metrics)
 
     # build optimizer, learning rate scheduler
-    trainable_params = filter(lambda p: p.requires_grad, model.parameters())
-    optimizer = instantiate(config.optimizer, params=trainable_params)
-    lr_scheduler = instantiate(config.lr_scheduler, optimizer=optimizer)
+    optimizer = {
+        "generator": instantiate(
+            config.optimizer.generator, params=model.generator.parameters()
+        ),
+        "discriminator": instantiate(
+            config.optimizer.discriminator, params=model.discriminators.parameters()
+        ),
+    }
+    lr_scheduler = {
+        "generator": instantiate(
+            config.lr_scheduler.generator, optimizer=optimizer["generator"]
+        ),
+        "discriminator": instantiate(
+            config.lr_scheduler.discriminator, optimizer=optimizer["discriminator"]
+        ),
+    }
 
     # epoch_len = number of iterations for iteration-based training
     # epoch_len = None or len(dataloader) for epoch-based training

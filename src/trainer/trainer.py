@@ -1,3 +1,6 @@
+import torch
+
+from src.logger.utils import plot_spectrogram_to_numpy
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
@@ -32,20 +35,73 @@ class Trainer(BaseTrainer):
         metric_funcs = self.metrics["inference"]
         if self.is_train:
             metric_funcs = self.metrics["train"]
-            self.optimizer.zero_grad()
 
-        outputs = self.model(**batch)
-        batch.update(outputs)
+        mel = batch["mel"]
 
-        all_losses = self.criterion(**batch)
-        batch.update(all_losses)
+        autocast_kwargs = dict(
+            device_type=self.autocast_device_type,
+            dtype=torch.bfloat16,
+            enabled=self.use_amp,
+        )
+
+        with torch.autocast(**autocast_kwargs):
+            outputs = self.model(mel)
+        audio_fake = outputs["audio_fake"].float()
+        batch["audio_fake"] = audio_fake
+
+        real_audio = batch["audio"][:, : audio_fake.shape[-1]]
 
         if self.is_train:
-            batch["loss"].backward()  # sum of all losses is always called loss
-            self._clip_grad_norm()
-            self.optimizer.step()
-            if self.lr_scheduler is not None:
-                self.lr_scheduler.step()
+            self.optimizer["discriminator"].zero_grad()
+            with torch.autocast(**autocast_kwargs):
+                real_scores, _ = self.model.discriminators(real_audio)
+                fake_scores, _ = self.model.discriminators(audio_fake.detach())
+                d_losses = self.criterion["discriminator"](real_scores, fake_scores)
+            d_losses["loss_d"].backward()
+            self._clip_grad_norm(self.model.discriminators.parameters())
+            metrics.update(
+                "grad_norm_discriminator",
+                self._get_grad_norm(self.model.discriminators.parameters()),
+            )
+            self.optimizer["discriminator"].step()
+
+            self.optimizer["generator"].zero_grad()
+            with torch.autocast(**autocast_kwargs):
+                real_scores, real_feats = self.model.discriminators(real_audio)
+                fake_scores, fake_feats = self.model.discriminators(audio_fake)
+                g_losses = self.criterion["generator"](
+                    fake_scores=fake_scores,
+                    real_feats=real_feats,
+                    fake_feats=fake_feats,
+                    mel=mel,
+                    audio_fake=audio_fake,
+                )
+            g_losses["loss_g"].backward()
+            self._clip_grad_norm(self.model.generator.parameters())
+            metrics.update(
+                "grad_norm_generator",
+                self._get_grad_norm(self.model.generator.parameters()),
+            )
+            self.optimizer["generator"].step()
+        else:
+            with torch.autocast(**autocast_kwargs):
+                real_scores, real_feats = self.model.discriminators(real_audio)
+                fake_scores, fake_feats = self.model.discriminators(audio_fake)
+                d_losses = self.criterion["discriminator"](real_scores, fake_scores)
+                g_losses = self.criterion["generator"](
+                    fake_scores=fake_scores,
+                    real_feats=real_feats,
+                    fake_feats=fake_feats,
+                    mel=mel,
+                    audio_fake=audio_fake,
+                )
+
+        g_losses["mel_fake"] = g_losses["mel_fake"].float()
+        batch.update(d_losses)
+        batch.update(g_losses)
+        batch["loss"] = (
+            d_losses["loss_d"] + g_losses["loss_g"]
+        ).detach()
 
         # update metrics for each loss (in case of multiple losses)
         for loss_name in self.config.writer.loss_names:
@@ -67,13 +123,17 @@ class Trainer(BaseTrainer):
             mode (str): train or inference. Defines which logging
                 rules to apply.
         """
-        # method to log data from you batch
-        # such as audio, text or images, for example
+        sample_rate = self.config.mel_spectrogram.config.sr
+        n_examples = min(2, batch["audio"].shape[0])
 
-        # logging scheme might be different for different partitions
-        if mode == "train":  # the method is called only every self.log_step steps
-            # Log Stuff
-            pass
-        else:
-            # Log Stuff
-            pass
+        for i in range(n_examples):
+            self.writer.add_audio(f"audio_real_{i}", batch["audio"][i], sample_rate)
+            self.writer.add_audio(
+                f"audio_fake_{i}", batch["audio_fake"][i, 0], sample_rate
+            )
+            self.writer.add_image(
+                f"mel_real_{i}", plot_spectrogram_to_numpy(batch["mel"][i])
+            )
+            self.writer.add_image(
+                f"mel_fake_{i}", plot_spectrogram_to_numpy(batch["mel_fake"][i])
+            )

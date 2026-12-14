@@ -1,5 +1,7 @@
-from src.model.baseline_model import BaselineModel
+from src.model.hifigan import Discriminators, Generator, HiFiGAN
 
 __all__ = [
-    "BaselineModel",
+    "Generator",
+    "Discriminators",
+    "HiFiGAN",
 ]

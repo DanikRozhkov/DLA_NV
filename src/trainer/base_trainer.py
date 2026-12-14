@@ -63,6 +63,9 @@ class BaseTrainer:
         self.device = device
         self.skip_oom = skip_oom
 
+        self.use_amp = self.cfg_trainer.get("use_amp", False)
+        self.autocast_device_type = "cuda" if "cuda" in str(self.device) else "cpu"
+
         self.logger = logger
         self.log_step = config.trainer.get("log_step", 50)
 
@@ -119,7 +122,8 @@ class BaseTrainer:
         self.metrics = metrics
         self.train_metrics = MetricTracker(
             *self.config.writer.loss_names,
-            "grad_norm",
+            "grad_norm_generator",
+            "grad_norm_discriminator",
             *[m.name for m in self.metrics["train"]],
             writer=self.writer,
         )
@@ -218,8 +222,6 @@ class BaseTrainer:
                 else:
                     raise e
 
-            self.train_metrics.update("grad_norm", self._get_grad_norm())
-
             # log current results
             if batch_idx % self.log_step == 0:
                 self.writer.set_step((epoch - 1) * self.epoch_len + batch_idx)
@@ -229,7 +231,12 @@ class BaseTrainer:
                     )
                 )
                 self.writer.add_scalar(
-                    "learning rate", self.lr_scheduler.get_last_lr()[0]
+                    "learning_rate_generator",
+                    self.lr_scheduler["generator"].get_last_lr()[0],
+                )
+                self.writer.add_scalar(
+                    "learning_rate_discriminator",
+                    self.lr_scheduler["discriminator"].get_last_lr()[0],
                 )
                 self._log_scalars(self.train_metrics)
                 self._log_batch(batch_idx, batch)
@@ -239,6 +246,9 @@ class BaseTrainer:
                 self.train_metrics.reset()
             if batch_idx + 1 >= self.epoch_len:
                 break
+
+        self.lr_scheduler["generator"].step()
+        self.lr_scheduler["discriminator"].step()
 
         logs = last_train_metrics
 
@@ -345,7 +355,9 @@ class BaseTrainer:
                 the dataloader with some of the tensors on the device.
         """
         for tensor_for_device in self.cfg_trainer.device_tensors:
-            batch[tensor_for_device] = batch[tensor_for_device].to(self.device)
+            batch[tensor_for_device] = batch[tensor_for_device].to(
+                self.device, non_blocking=True
+            )
         return batch
 
     def transform_batch(self, batch):
@@ -373,18 +385,16 @@ class BaseTrainer:
                 )
         return batch
 
-    def _clip_grad_norm(self):
+    def _clip_grad_norm(self, parameters):
         """
         Clips the gradient norm by the value defined in
         config.trainer.max_grad_norm
         """
         if self.config["trainer"].get("max_grad_norm", None) is not None:
-            clip_grad_norm_(
-                self.model.parameters(), self.config["trainer"]["max_grad_norm"]
-            )
+            clip_grad_norm_(parameters, self.config["trainer"]["max_grad_norm"])
 
     @torch.no_grad()
-    def _get_grad_norm(self, norm_type=2):
+    def _get_grad_norm(self, parameters, norm_type=2):
         """
         Calculates the gradient norm for logging.
 
@@ -393,7 +403,6 @@ class BaseTrainer:
         Returns:
             total_norm (float): the calculated norm.
         """
-        parameters = self.model.parameters()
         if isinstance(parameters, torch.Tensor):
             parameters = [parameters]
         parameters = [p for p in parameters if p.grad is not None]
@@ -467,8 +476,8 @@ class BaseTrainer:
             "arch": arch,
             "epoch": epoch,
             "state_dict": self.model.state_dict(),
-            "optimizer": self.optimizer.state_dict(),
-            "lr_scheduler": self.lr_scheduler.state_dict(),
+            "optimizer": {k: v.state_dict() for k, v in self.optimizer.items()},
+            "lr_scheduler": {k: v.state_dict() for k, v in self.lr_scheduler.items()},
             "monitor_best": self.mnt_best,
             "config": self.config,
         }
@@ -499,7 +508,7 @@ class BaseTrainer:
         """
         resume_path = str(resume_path)
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
-        checkpoint = torch.load(resume_path, self.device)
+        checkpoint = torch.load(resume_path, self.device, weights_only=False)
         self.start_epoch = checkpoint["epoch"] + 1
         self.mnt_best = checkpoint["monitor_best"]
 
@@ -522,8 +531,10 @@ class BaseTrainer:
                 "are not resumed."
             )
         else:
-            self.optimizer.load_state_dict(checkpoint["optimizer"])
-            self.lr_scheduler.load_state_dict(checkpoint["lr_scheduler"])
+            for key, optimizer in self.optimizer.items():
+                optimizer.load_state_dict(checkpoint["optimizer"][key])
+            for key, lr_scheduler in self.lr_scheduler.items():
+                lr_scheduler.load_state_dict(checkpoint["lr_scheduler"][key])
 
         self.logger.info(
             f"Checkpoint loaded. Resume training from epoch {self.start_epoch}"

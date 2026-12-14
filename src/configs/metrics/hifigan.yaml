@@ -1,0 +1,7 @@
+device: "auto"
+train: []
+inference:
+  - _target_: src.metrics.UTMOSMetric
+    sample_rate: ${mel_spectrogram.config.sr}
+    device: ${metrics.device}
+    name: "UTMOS"

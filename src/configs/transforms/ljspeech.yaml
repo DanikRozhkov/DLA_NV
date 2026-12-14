@@ -1,0 +1,7 @@
+defaults:
+  - batch_transforms: ljspeech
+  - _self_
+
+instance_transforms:
+  train: null
+  inference: null

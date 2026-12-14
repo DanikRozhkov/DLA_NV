@@ -14,12 +14,15 @@ def collate_fn(dataset_items: list[dict]):
             of the tensors.
     """
 
-    result_batch = {}
+    keys = dataset_items[0].keys()
+    tensor_keys = {"audio", "mel"}
 
-    # example of collate_fn
-    result_batch["data_object"] = torch.vstack(
-        [elem["data_object"] for elem in dataset_items]
-    )
-    result_batch["labels"] = torch.tensor([elem["labels"] for elem in dataset_items])
+    result_batch = {}
+    for key in keys:
+        values = [elem[key] for elem in dataset_items]
+        if key in tensor_keys:
+            result_batch[key] = torch.stack(values)
+        else:
+            result_batch[key] = values
 
     return result_batch

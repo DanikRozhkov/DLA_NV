@@ -1,0 +1,57 @@
+defaults:
+  - model: hifigan
+  - writer: cometml
+  - metrics: hifigan
+  - datasets: ljspeech
+  - dataloader: ljspeech
+  - transforms: ljspeech
+  - mel_spectrogram: default
+  - _self_
+
+writer:
+  project_name: "dla_hifigan"
+  run_name: "hifigan_v1"
+  loss_names: ["loss", "loss_d", "loss_g", "loss_adv", "loss_fm", "loss_mel"]
+
+loss_function:
+  generator:
+    _target_: src.loss.GeneratorLoss
+    mel_spectrogram: ${mel_spectrogram}
+    lambda_fm: 2.0
+    lambda_mel: 45.0
+  discriminator:
+    _target_: src.loss.DiscriminatorLoss
+
+optimizer:
+  generator:
+    _target_: torch.optim.AdamW
+    lr: 2e-4
+    betas: [0.8, 0.99]
+  discriminator:
+    _target_: torch.optim.AdamW
+    lr: 2e-4
+    betas: [0.8, 0.99]
+
+lr_scheduler:
+  generator:
+    _target_: torch.optim.lr_scheduler.ExponentialLR
+    gamma: 0.999
+  discriminator:
+    _target_: torch.optim.lr_scheduler.ExponentialLR
+    gamma: 0.999
+
+trainer:
+  log_step: 50
+  n_epochs: 1000
+  epoch_len: null
+  device_tensors: ["mel", "audio"]
+  resume_from: null
+  device: auto
+  override: False
+  monitor: "off"
+  save_period: 5
+  save_dir: "saved"
+  seed: 1
+  max_grad_norm: 10
+  use_amp: True
+  cudnn_benchmark: False

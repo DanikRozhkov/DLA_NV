@@ -1,0 +1,14 @@
+defaults:
+  - model: hifigan
+  - datasets: custom_dir
+  - dataloader: custom_dir
+  - transforms: ljspeech
+  - mel_spectrogram: default
+  - _self_
+
+synthesizer:
+  device: auto
+  from_pretrained: ??? # path to a trained HiFiGAN checkpoint (.pth)
+  save_path: "synthesized"
+  seed: 1
+  text: null

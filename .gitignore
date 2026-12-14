@@ -101,7 +101,10 @@ ENV/
 .mypy_cache/
 
 # input data, saved log, checkpoints, hydra outputs
-data/
+data/*
+!data/datasets/
+data/datasets/*
+!data/datasets/task_sentences/
 input/
 saved/
 wandb/
@@ -112,3 +115,7 @@ outputs/
 .vscode/
 .idea/
 __MACOSX/
+
+useless/
+checkpoints/
+data/datasets/

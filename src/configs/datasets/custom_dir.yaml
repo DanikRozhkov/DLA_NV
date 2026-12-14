@@ -1,0 +1,11 @@
+inference:
+  _target_: src.datasets.CustomDirDataset
+  _recursive_: false
+  dir_path: ???
+  mode: "text" # "text" or "resynthesize"
+  target_sr: ${mel_spectrogram.config.sr}
+  get_spectrogram: ${mel_spectrogram}
+  text2mel:
+    _target_: src.model.acoustic.espnet_text2mel.EspnetText2Mel
+    tag: "kan-bayashi/ljspeech_tacotron2"
+    device: "cpu"

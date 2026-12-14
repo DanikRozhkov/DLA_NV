@@ -1,0 +1,18 @@
+train:
+  _target_: src.datasets.LJSpeechDataset
+  part: "train"
+  segment_size: 8192
+  val_size: 50
+  seed: 42
+  target_sr: ${mel_spectrogram.config.sr}
+  get_spectrogram: ${mel_spectrogram}
+  instance_transforms: ${transforms.instance_transforms.train}
+val:
+  _target_: src.datasets.LJSpeechDataset
+  part: "val"
+  segment_size: 8192
+  val_size: 50
+  seed: 42
+  target_sr: ${mel_spectrogram.config.sr}
+  get_spectrogram: ${mel_spectrogram}
+  instance_transforms: ${transforms.instance_transforms.inference}
