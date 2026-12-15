@@ -52,15 +52,19 @@ class CustomDirDataset(BaseDataset):
         return index
 
     def _find_audio_path(self, utterance_id):
-        audio_dir = self._dir_path / "audio"
-        for ext in AUDIO_EXTENSIONS:
-            candidate = audio_dir / f"{utterance_id}{ext}"
+        audio_dirs = [self._dir_path / "audio", self._dir_path / "gt_audio"]
+        candidates = [
+            audio_dir / f"{utterance_id}{ext}"
+            for audio_dir in audio_dirs
+            for ext in AUDIO_EXTENSIONS
+        ]
+        for candidate in candidates:
             if candidate.exists():
                 return str(candidate)
         raise FileNotFoundError(
             f"mode='resynthesize' requires a ground-truth audio file for "
             f"utterance '{utterance_id}', expected at one of: "
-            f"{[str(audio_dir / (utterance_id + ext)) for ext in AUDIO_EXTENSIONS]}"
+            f"{[str(c) for c in candidates]}"
         )
 
     def _assert_index_is_valid(self, index):
