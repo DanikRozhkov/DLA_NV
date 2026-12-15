@@ -7,5 +7,5 @@ inference:
   get_spectrogram: ${mel_spectrogram}
   text2mel:
     _target_: src.model.acoustic.espnet_text2mel.EspnetText2Mel
-    tag: "kan-bayashi/ljspeech_tacotron2"
+    tag: "espnet/kan-bayashi_ljspeech_tacotron2"
     device: "cpu"
