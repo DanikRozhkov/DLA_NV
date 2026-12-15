@@ -22,7 +22,9 @@ def main(config):
         device = config.synthesizer.device
 
     model = instantiate(config.model).to(device)
-    checkpoint = torch.load(config.synthesizer.from_pretrained, map_location=device)
+    checkpoint = torch.load(
+        config.synthesizer.from_pretrained, map_location=device, weights_only=False
+    )
     model.load_state_dict(checkpoint.get("state_dict", checkpoint))
     model.eval()
     model.generator.remove_weight_norm()

@@ -7,9 +7,6 @@ librosa==0.10.1
 soundfile
 espnet
 espnet_model_zoo
-# espnet2's PQMF module does `from scipy.signal import kaiser`, a
-# deprecated top-level alias removed in scipy>=1.13; pin below that.
-scipy<1.13
 # espnet2 calls the legacy typeguard.check_argument_types() API, removed
 # in typeguard>=3; espnet leaves typeguard unpinned, so pin it ourselves.
 typeguard==2.13.3
